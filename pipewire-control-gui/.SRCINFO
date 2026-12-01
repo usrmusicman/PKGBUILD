@@ -1,6 +1,6 @@
 pkgbase = pipewire-control-gui
 	pkgdesc = Pipewire Session Control
-	pkgver = 4.0.0
+	pkgver = 4.1.0
 	pkgrel = 1
 	url = https://github.com/usrmusicman/PKGBUILDS
 	arch = x86_64
@@ -15,6 +15,6 @@ pkgbase = pipewire-control-gui
 	source = Pipewire Control GUI.desktop
 	source = pipewire-control-gui
 	sha256sums = 65fd2ca2d3b3fb8482a1cb030eaccf6c1d5b70501e8b71041334653a7e2387e7
-	sha256sums = 0242d9eef784a3b3b297eeb94ac0e42762d5961736f8973f0ed8205c3479cbf2
+	sha256sums = 305704443097cb44eb3545654fd138387f8edb9f417618ed9708f163d1613db7
 
 pkgname = pipewire-control-gui

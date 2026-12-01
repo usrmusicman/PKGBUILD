@@ -34,6 +34,8 @@ GPU_SETUP=${GPU_SETUP:-generic}
 RT_PRIO_USB=${RT_PRIO_USB:-90}
 RT_PRIO_PIPEWIRE=${RT_PRIO_PIPEWIRE:-90}
 RT_PRIO_SOUND=${RT_PRIO_SOUND:-85}
+DEFAULT_BUFFER_PERIOD=${DEFAULT_BUFFER_PERIOD:-256}
+DEFAULT_SAMPLE_RATE=${DEFAULT_SAMPLE_RATE:-48000}
 
 if [[ -f "$STEAMOS_SESSION_CONFIG" ]]; then
     source "$STEAMOS_SESSION_CONFIG"
@@ -52,32 +54,17 @@ confirm() { echo -e "${GRN}[OK]${NC} $1"; }
 log_msg() { echo -e "${YLW}[LOG]${NC} $1"; }
 warn()    { echo -e "${RED}[WARN]${NC} $1"; }
 
-is_immutable() {
-    if [[ -f /etc/os-release ]]; then
-        grep -qE "VARIANT_ID=(bazzite|silverblue|kinoite|sericea|onyx)" /etc/os-release || command -v rpm-ostree &>/dev/null
-    else
-        return 1
-    fi
-}
-
 show_help() {
     echo "Usage: $(basename "$0") [OPTIONS]"
     echo ""
     echo "Options:"
-    echo "  -s, --setup, --install             Execute initial Bazzite pro-audio setup"
-    echo "  -u, --uninstall                    Undo and remove initial Bazzite pro-audio setup"
     echo "  -sc, --sched <lavd|bpfland|off>    Manage eBPF custom CPU scheduler (SCX)"
-    echo "  -r, --rt <on|off|sound_on|sound_off|usb_on|usb_off|pw_on|pw_off>"
-    echo "                                     Enable or disable real-time scheduling priorities"
-    echo "  -t, --tuning <on|off|gpu_on|gpu_off|wifi_on|wifi_off>"
-    echo "                                     Manage system performance tuneables (GPU / WiFi)"
-    echo "  -q, --quantum <buffer_size>        Force PipeWire quantum buffer size"
-    echo "  -a, --rate <sample_rate>           Force PipeWire sample rate (Hz)"
-    echo "  -l, --launch <binary_path>         Launch application with PIPEWIRE_LATENCY & pw-jack"
-    echo "  -p, --pipeasio-mgr                 Launch PipeASIO Manager AppImage via \$PIPEASIO_MANAGER_PATH"
-    echo "  --pipeasio-app <script> <exe_path> Launch Windows app using PipeASIO prefix launch script"
+    echo "  -r, --rt <on|off>                  Enable or disable real-time scheduling priorities"
+    echo "  -t, --tuning <on|off>              Enable or disable system tuning (GPU & WiFi)"
+    echo "  -b, --buffer <samples>             Set PipeWire buffer period (quantum)"
+    echo "  -sr, --sample-rate <hz>            Set PipeWire audio sample rate"
     echo "  --yabridge-add <dir_path>          Add plugin path to yabridgectl"
-    echo "  --yabridge-rm <dir_path>          Remove plugin path from yabridgectl"
+    echo "  --yabridge-rm <dir_path>           Remove plugin path from yabridgectl"
     echo "  --yabridge-sync                    Synchronize yabridge plugin bridges"
     echo "  -m, --config-details               Display hardware, audio stack, GPU, eBPF & yabridge status"
     echo "  -h, --help                         Show this help menu"
@@ -301,21 +288,19 @@ manage_gpu() {
 
 manage_system_tuning() {
     case "$1" in
-        on|all_on)
+        on)
             manage_gpu "on"
             manage_wifi "on"
-            confirm "System Tuning -> All Performance Tuneables Enabled"
+            confirm "System Tuning -> Enabled"
             ;;
-        off|all_off)
+        off)
             manage_gpu "off"
             manage_wifi "off"
-            confirm "System Tuning -> Default Performance Tuneables Restored"
+            confirm "System Tuning -> Disabled (Defaults Restored)"
             ;;
-        gpu_on)   manage_gpu "on" ;;
-        gpu_off)  manage_gpu "off" ;;
-        wifi_on)  manage_wifi "on" ;;
-        wifi_off) manage_wifi "off" ;;
-        *)        warn "Unknown System Tuning option: $1" ;;
+        *)
+            warn "Unknown System Tuning option: $1 (expected 'on' or 'off')"
+            ;;
     esac
 }
 
@@ -436,23 +421,21 @@ manage_usb() {
 
 manage_rt_routing() {
     case "$1" in
-        on|all_on)
+        on)
             manage_pipewire "on"
             manage_soundcards "on"
             manage_usb "on"
+            confirm "RT Priorities -> Enabled"
             ;;
-        off|all_off)
+        off)
             manage_pipewire "off"
             manage_soundcards "off"
             manage_usb "off"
+            confirm "RT Priorities -> Disabled (Defaults Restored)"
             ;;
-        sound_on)  manage_soundcards "on" ;;
-        sound_off) manage_soundcards "off" ;;
-        usb_on)    manage_usb "on" ;;
-        usb_off)   manage_usb "off" ;;
-        pw_on)     manage_pipewire "on" ;;
-        pw_off)    manage_pipewire "off" ;;
-        *)         warn "Unknown RT option: $1" ;;
+        *)
+            warn "Unknown RT option: $1 (expected 'on' or 'off')"
+            ;;
     esac
 }
 
@@ -628,129 +611,32 @@ display_config_details() {
 }
 
 # --------------------------
-# PIPEWIRE SESSION MODULE
+# AUDIO SESSION MODULE
 # --------------------------
 
-pipewire_session_set() {
-    local quantum="$1"
-    local samplerate="$2"
+configure_audio_session() {
+    local buffer_period="${1:-$DEFAULT_BUFFER_PERIOD}"
+    local sample_rate="${2:-$DEFAULT_SAMPLE_RATE}"
 
-    if [ -n "$quantum" ]; then
-        pw-metadata -n settings 0 clock.force-quantum "$quantum"
-        confirm "Pipewire quantum forced to $quantum"
-    fi
-
-    if [ -n "$samplerate" ]; then
-        pw-metadata -n settings 0 clock.force-rate "$samplerate"
-        confirm "Pipewire samplerate forced to $samplerate Hz"
-    fi
-}
-
-# --------------------------
-# APPLICATION LAUNCH MODULES
-# --------------------------
-
-launch_app_pw_latency() {
-    local binary_path="$1"
-    local quantum="${2:-128}"
-    local samplerate="${3:-48000}"
-
-    if [[ -z "$binary_path" ]]; then
-        warn "No executable binary specified."
+    if [[ ! "$buffer_period" =~ ^[0-9]+$ || "$buffer_period" -le 0 ]]; then
+        warn "Invalid buffer period: $buffer_period"
         return 1
     fi
 
-    if [[ "$binary_path" != /* ]]; then
-        warn "Invalid path: Absolute UNIX/POSIX path starting with '/' is required."
+    if [[ ! "$sample_rate" =~ ^[0-9]+$ || "$sample_rate" -le 0 ]]; then
+        warn "Invalid sample rate: $sample_rate"
         return 1
     fi
 
-    if [[ ! -f "$binary_path" ]]; then
-        warn "Binary not found at path: $binary_path"
+    if ! command -v pw-metadata &>/dev/null; then
+        warn "pw-metadata utility not found in PATH."
         return 1
     fi
 
-    if [[ ! -x "$binary_path" ]]; then
-        warn "File is not executable: $binary_path"
-        return 1
-    fi
-
-    notify "Launching application with PIPEWIRE_LATENCY=${quantum}/${samplerate} via pw-jack..."
-    notify "Target: $binary_path"
-
-    PIPEWIRE_LATENCY="${quantum}/${samplerate}" pw-jack "$binary_path"
-}
-
-set_pipeasio_env() {
-    local appimg1="$REAL_HOME/AppImages/pipeasio_manager.appimage"
-    local appimg2="$REAL_HOME/Applications/pipeasio_manager.appimage"
-
-    if [[ -f "$appimg1" ]]; then
-        export PIPEASIO_MANAGER_PATH="$appimg1"
-    elif [[ -f "$appimg2" ]]; then
-        export PIPEASIO_MANAGER_PATH="$appimg2"
-    else
-        export PIPEASIO_MANAGER_PATH=""
-    fi
-}
-
-launch_pipeasio_manager() {
-    set_pipeasio_env
-
-    if [[ -z "$PIPEASIO_MANAGER_PATH" || ! -f "$PIPEASIO_MANAGER_PATH" ]]; then
-        warn "PipeASIO Manager AppImage not found in $REAL_HOME/AppImages/ or $REAL_HOME/Applications/"
-        return 1
-    fi
-
-    chmod +x "$PIPEASIO_MANAGER_PATH" 2>/dev/null
-    notify "Launching PipeASIO Manager using \$PIPEASIO_MANAGER_PATH..."
-    notify "Resolved location: $PIPEASIO_MANAGER_PATH"
-
-    "$PIPEASIO_MANAGER_PATH"
-}
-
-launch_pipeasio_app() {
-    local launch_script="$1"
-    local exe_path="$2"
-
-    if [[ -z "$launch_script" || -z "$exe_path" ]]; then
-        warn "Both prefix launch script and executable path must be supplied."
-        return 1
-    fi
-
-    if [[ "$launch_script" != /* || "$exe_path" != /* ]]; then
-        warn "Invalid paths: Absolute UNIX/POSIX paths starting with '/' are required."
-        return 1
-    fi
-
-    if [[ ! -f "$launch_script" ]]; then
-        warn "Launch script not found: $launch_script"
-        return 1
-    fi
-
-    if [[ $(basename "$launch_script") != "launch" ]]; then
-        warn "Invalid script selection: Target file name must strictly be 'launch'"
-        return 1
-    fi
-
-    if [[ ! -f "$exe_path" ]]; then
-        warn "Executable file not found: $exe_path"
-        return 1
-    fi
-
-    case "$exe_path" in
-        *.exe|*.EXE|*.bat|*.BAT) ;;
-        *)
-            warn "Invalid executable extension. Must end in .exe, .EXE, .bat, or .BAT"
-            return 1
-            ;;
-    esac
-
-    chmod +x "$launch_script" 2>/dev/null
-    notify "Executing PipeASIO Launch Script: $launch_script"
-    notify "Target Windows Application: $exe_path"
-
-    "$launch_script" "$exe_path"
+    notify "Applying PipeWire Audio Session settings..."
+    pw-metadata -n settings 0 clock.force-quantum "$buffer_period"
+    pw-metadata -n settings 0 clock.force-rate "$sample_rate"
+    confirm "Audio Session -> Buffer Period: $buffer_period | Sample Rate: $sample_rate Hz"
 }
 
 # --------------------------
@@ -820,17 +706,12 @@ yabridge_sync() {
 # --------------------------
 
 RUN_GUI=true
-DO_SETUP=false
-DO_UNINSTALL=false
 SCHED_VAL=""
 RT_VAL=""
 TUNING_VAL=""
-QUANTUM_VAL=""
-RATE_VAL=""
-LAUNCH_BIN=""
-DO_PIPEASIO_MGR=false
-PIPEASIO_SCRIPT=""
-PIPEASIO_EXE=""
+BUFFER_VAL=""
+SAMPLE_RATE_VAL=""
+DO_AUDIO_SESSION=false
 YABRIDGE_ADD_DIR=""
 YABRIDGE_RM_DIR=""
 DO_YABRIDGE_SYNC=false
@@ -853,31 +734,17 @@ while [[ $# -gt 0 ]]; do
             RUN_GUI=false
             shift 2
             ;;
-        -q|--quantum)
-            QUANTUM_VAL="$2"
+        -b|--buffer)
+            BUFFER_VAL="$2"
+            DO_AUDIO_SESSION=true
             RUN_GUI=false
             shift 2
             ;;
-        -a|--rate)
-            RATE_VAL="$2"
+        -sr|--sample-rate)
+            SAMPLE_RATE_VAL="$2"
+            DO_AUDIO_SESSION=true
             RUN_GUI=false
             shift 2
-            ;;
-        -l|--launch)
-            LAUNCH_BIN="$2"
-            RUN_GUI=false
-            shift 2
-            ;;
-        -p|--pipeasio-mgr)
-            DO_PIPEASIO_MGR=true
-            RUN_GUI=false
-            shift
-            ;;
-        --pipeasio-app)
-            PIPEASIO_SCRIPT="$2"
-            PIPEASIO_EXE="$3"
-            RUN_GUI=false
-            shift 3
             ;;
         --yabridge-add)
             YABRIDGE_ADD_DIR="$2"
@@ -892,12 +759,12 @@ while [[ $# -gt 0 ]]; do
         --yabridge-sync)
             DO_YABRIDGE_SYNC=true
             RUN_GUI=false
-            shift
+            shift 1
             ;;
         -m|--config-details|--status|--monitor)
             DO_CONFIG_DETAILS=true
             RUN_GUI=false
-            shift
+            shift 1
             ;;
         -h|--help)
             show_help
@@ -921,16 +788,8 @@ if [ "$RUN_GUI" = false ]; then
     if [ -n "$TUNING_VAL" ]; then
         manage_system_tuning "$TUNING_VAL"
     fi
-    if [ -n "$LAUNCH_BIN" ]; then
-        launch_app_pw_latency "$LAUNCH_BIN" "${QUANTUM_VAL:-128}" "${RATE_VAL:-48000}"
-    elif [ -n "$QUANTUM_VAL" ] || [ -n "$RATE_VAL" ]; then
-        pipewire_session_set "$QUANTUM_VAL" "$RATE_VAL"
-    fi
-    if [ "$DO_PIPEASIO_MGR" = true ]; then
-        launch_pipeasio_manager
-    fi
-    if [ -n "$PIPEASIO_SCRIPT" ] && [ -n "$PIPEASIO_EXE" ]; then
-        launch_pipeasio_app "$PIPEASIO_SCRIPT" "$PIPEASIO_EXE"
+    if [ "$DO_AUDIO_SESSION" = true ]; then
+        configure_audio_session "$BUFFER_VAL" "$SAMPLE_RATE_VAL"
     fi
     if [ -n "$YABRIDGE_ADD_DIR" ]; then
         yabridge_add_path "$YABRIDGE_ADD_DIR"
@@ -956,9 +815,7 @@ while true; do
         "sched"          "Change Schedulers" \
         "rt"             "Set RT Priorities" \
         "tuning"         "System Tuning" \
-        "pipewire"       "Pipewire Session Settings" \
-        "launch_app"     "Launch Application (with PipeWire Latency)" \
-        "pipeasio"       "PipeASIO Launch" \
+        "audio_session"  "Audio Session Settings" \
         "yabridge"       "Yabridge Settings" \
         "config_details" "Config Details" \
         "exit"           "Exit")
@@ -979,114 +836,54 @@ while true; do
 
         rt)
             RT_CHOICE=$(gui_menu "Set RT Priorities" "Configure real-time scheduling priorities:" \
-                "all_on"    "Enable All RT Priorities (PipeWire, Sound, USB)" \
-                "all_off"   "Disable All RT Priorities" \
-                "sound_on"  "Onboard Sound -> RT Priority On" \
-                "sound_off" "Onboard Sound -> Default Priority" \
-                "usb_on"    "USB Controllers -> RT Priority & Autosuspend Off" \
-                "usb_off"   "USB Controllers -> Default State" \
-                "pw_on"     "PipeWire Audio Stack -> RT Priority On" \
-                "pw_off"    "PipeWire Audio Stack -> Default Priority")
+                "on"  "On" \
+                "off" "Off")
 
             case "$RT_CHOICE" in
-                all_on)    launch_in_terminal "sudo '$SCRIPT_PATH' --rt on" "Enable All Realtime Priorities" ;;
-                all_off)   launch_in_terminal "sudo '$SCRIPT_PATH' --rt off" "Restore All Default Priorities" ;;
-                sound_on)  launch_in_terminal "sudo '$SCRIPT_PATH' --rt sound_on" "Enable Soundcard RT Priority" ;;
-                sound_off) launch_in_terminal "sudo '$SCRIPT_PATH' --rt sound_off" "Restore Soundcard Default Priority" ;;
-                usb_on)    launch_in_terminal "sudo '$SCRIPT_PATH' --rt usb_on" "Enable USB RT Priority" ;;
-                usb_off)   launch_in_terminal "sudo '$SCRIPT_PATH' --rt usb_off" "Restore USB Default State" ;;
-                pw_on)     launch_in_terminal "sudo '$SCRIPT_PATH' --rt pw_on" "Enable PipeWire RT Priority" ;;
-                pw_off)    launch_in_terminal "sudo '$SCRIPT_PATH' --rt pw_off" "Restore PipeWire Default Priority" ;;
+                on)  launch_in_terminal "sudo '$SCRIPT_PATH' --rt on" "Enable Realtime Priorities" ;;
+                off) launch_in_terminal "sudo '$SCRIPT_PATH' --rt off" "Disable Realtime Priorities" ;;
             esac
             ;;
 
         tuning)
             TUNING_CHOICE=$(gui_menu "System Tuning Options" "Select system hardware tuning action:" \
-                "all_on"   "Enable All System Tuning (GPU Performance & WiFi Low Latency)" \
-                "all_off"  "Restore All System Tuning Defaults" \
-                "gpu_on"   "GPU -> Performance Mode" \
-                "gpu_off"  "GPU -> Default Mode" \
-                "wifi_on"  "WiFi -> Low Latency (Power Save Disabled)" \
-                "wifi_off" "WiFi -> Default Power Save State")
+                "on"  "On" \
+                "off" "Off")
 
             case "$TUNING_CHOICE" in
-                all_on)   launch_in_terminal "sudo '$SCRIPT_PATH' --tuning on" "Enable All System Tuning" ;;
-                all_off)  launch_in_terminal "sudo '$SCRIPT_PATH' --tuning off" "Restore System Tuning Defaults" ;;
-                gpu_on)   launch_in_terminal "sudo '$SCRIPT_PATH' --tuning gpu_on" "GPU Performance Mode" ;;
-                gpu_off)  launch_in_terminal "sudo '$SCRIPT_PATH' --tuning gpu_off" "GPU Default Mode" ;;
-                wifi_on)  launch_in_terminal "sudo '$SCRIPT_PATH' --tuning wifi_on" "Disable WiFi Power Save" ;;
-                wifi_off) launch_in_terminal "sudo '$SCRIPT_PATH' --tuning wifi_off" "Enable WiFi Power Save" ;;
+                on)  launch_in_terminal "sudo '$SCRIPT_PATH' --tuning on" "Enable System Tuning" ;;
+                off) launch_in_terminal "sudo '$SCRIPT_PATH' --tuning off" "Disable System Tuning" ;;
             esac
             ;;
 
-        pipewire)
-            QUANTUM_CHOICE=$(gui_menu "Pipewire Quantum Buffer" "Select buffer latency level:" \
-                "64"   "Ultra Low-Latency (64 quantum buffer)" \
-                "128"  "Low-Latency (128 quantum buffer)" \
-                "256"  "Balanced (256 quantum buffer)" \
-                "512"  "Post-Processing (512 quantum buffer)" \
-                "1024" "Desktop (default 1024 quantum buffer)")
+        audio_session)
+            SELECTED_BUFFER=$(gui_menu "Buffer Period" "Select audio buffer period (samples):" \
+                "32"   "32" \
+                "48"   "48" \
+                "64"   "64" \
+                "96"   "96" \
+                "128"  "128" \
+                "256"  "256" \
+                "512"  "512" \
+                "1024" "1024" \
+                "2048" "2048")
 
-            if [ -z "$QUANTUM_CHOICE" ]; then continue; fi
-
-            RATE_CHOICE=$(gui_menu "Pipewire Sample Rate" "Select session target sample rate:" \
-                "44100" "44100 Hz" \
-                "48000" "48000 Hz" \
-                "88200" "88200 Hz" \
-                "96000" "96000 Hz")
-
-            if [ -z "$RATE_CHOICE" ]; then continue; fi
-
-            launch_in_terminal "'$SCRIPT_PATH' --quantum $QUANTUM_CHOICE --rate $RATE_CHOICE" "Set Pipewire Rate & Quantum"
-            ;;
-
-        launch_app)
-            QUANTUM_CHOICE=$(gui_menu "Launch App - Select Quantum Buffer" "Select buffer latency level:" \
-                "64"   "Ultra Low-Latency (64 quantum buffer)" \
-                "128"  "Low-Latency (128 quantum buffer)" \
-                "256"  "Balanced (256 quantum buffer)" \
-                "512"  "Post-Processing (512 quantum buffer)" \
-                "1024" "Desktop (default 1024 quantum buffer)")
-
-            if [ -z "$QUANTUM_CHOICE" ]; then continue; fi
-
-            RATE_CHOICE=$(gui_menu "Launch App - Select Sample Rate" "Select target sample rate:" \
-                "44100" "44100 Hz" \
-                "48000" "48000 Hz" \
-                "88200" "88200 Hz" \
-                "96000" "96000 Hz")
-
-            if [ -z "$RATE_CHOICE" ]; then continue; fi
-
-            SELECTED_BIN=$(gui_file_chooser "Select Executable Binary to Launch" "" "$REAL_HOME")
-
-            if [ -n "$SELECTED_BIN" ]; then
-                launch_in_terminal "'$SCRIPT_PATH' --launch '$SELECTED_BIN' --quantum $QUANTUM_CHOICE --rate $RATE_CHOICE" "Launch Application with PipeWire Latency"
+            if [ -z "$SELECTED_BUFFER" ]; then
+                continue
             fi
-            ;;
 
-        pipeasio)
-            PIPEASIO_CHOICE=$(gui_menu "PipeASIO Launch Options" "Select PipeASIO action:" \
-                "mgr" "Launch PipeASIO manager" \
-                "app" "Launch App with PipeASIO")
+            SELECTED_SAMPLE_RATE=$(gui_menu "Audio Sample Rate" "Select audio sample rate (Hz):" \
+                "44100"  "44100" \
+                "48000"  "48000" \
+                "88200"  "88200" \
+                "96000"  "96000" \
+                "192000" "192000")
 
-            case "$PIPEASIO_CHOICE" in
-                mgr)
-                    launch_in_terminal "'$SCRIPT_PATH' --pipeasio-mgr" "Launch PipeASIO Manager"
-                    ;;
-                app)
-                    PREFIX_DIR="$REAL_HOME/.local/share/pipeasio/prefixes"
-                    mkdir -p "$PREFIX_DIR"
+            if [ -z "$SELECTED_SAMPLE_RATE" ]; then
+                continue
+            fi
 
-                    SELECTED_SCRIPT=$(gui_file_chooser "Select PipeASIO Prefix Launch Script" "launch" "$PREFIX_DIR")
-                    if [ -z "$SELECTED_SCRIPT" ]; then continue; fi
-
-                    SELECTED_EXE=$(gui_file_chooser "Select Windows Executable (.exe, .bat)" "*.exe *.EXE *.bat *.BAT" "$REAL_HOME")
-                    if [ -z "$SELECTED_EXE" ]; then continue; fi
-
-                    launch_in_terminal "'$SCRIPT_PATH' --pipeasio-app '$SELECTED_SCRIPT' '$SELECTED_EXE'" "Launch App with PipeASIO"
-                    ;;
-            esac
+            launch_in_terminal "'$SCRIPT_PATH' --buffer '$SELECTED_BUFFER' --sample-rate '$SELECTED_SAMPLE_RATE'" "Audio Session Settings"
             ;;
 
         yabridge)
