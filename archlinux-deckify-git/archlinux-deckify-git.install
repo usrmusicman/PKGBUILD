@@ -16,20 +16,9 @@ post_install() {
   echo " "
   echo "==> FINAL SETUP STEPS:"
   echo " "
-  echo "  1. SET UP CONFIGURATION:"
-  echo "     mkdir -p ~/.config/steamos-session"
-  echo "     cp /opt/steamos-session/config/steamos-session-config ~/.config/steamos-session/"
-  echo " "
-  echo "  2. ENABLE SESSION LOGIC:"
-  echo "     copy bash profiles depending on usecase /opt/steamos-session/config/.bash_profile.gamepadui or /opt/steamos-session/config/.bash_profile.normal to your ~/.bash_profile"
-  echo "     cp /opt/steamos-session/config/.bash_profile.gamepadui >> ~/.bash_profile"
-  echo "     cp /opt/steamos-session/config/.bash_profile.normal >> ~/.bash_profile"
-  echo " "
-  echo "  3. MASK / UNMASK YOUR DISPLAY MANAGER:"
-  echo "     sudo systemctl mask displaymanager.service"
-  echo "     sudo systemctl unmask displaymanager.service"
-  echo " "
-  echo "==> Setup complete. Reboot to start your SteamOS session on TTY1."
+  echo " POST-INSTALL CONFIGURATION:"
+  echo ""
+  echo "steamos-session-manager"
 }
 
 post_upgrade() {
