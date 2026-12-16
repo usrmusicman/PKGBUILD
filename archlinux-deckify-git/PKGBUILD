@@ -3,7 +3,7 @@
 
 pkgname=archlinux-deckify-git
 _pkgname=ArchLinuxDeckify
-pkgver=r156.8ad9161
+pkgver=r158.a651469
 pkgrel=1
 arch=('any')
 url="https://github.com/usrmusicman/ArchLinuxDeckify"
@@ -55,9 +55,10 @@ package() {
   mkdir -p "$pkgdir/usr/bin"
 
   # Install scripts, and hardware startup configs
-  install -Dm755 $srcdir/ArchLinuxDeckify/gamescope-app-launcher "$pkgdir/opt/steamos-session/gamescope-app-launcher"
+  install -Dm755 $srcdir/ArchLinuxDeckify/steamos-game-launcher "$pkgdir/opt/steamos-session/steamos-game-launcher"
   install -Dm755 $srcdir/ArchLinuxDeckify/steamos-session-launcher "$pkgdir/opt/steamos-session/steamos-session-launcher"
   install -Dm755 $srcdir/ArchLinuxDeckify/steamos-session-manager "$pkgdir/opt/steamos-session/steamos-session-manager"
+  install -Dm755 $srcdir/ArchLinuxDeckify/steamos-session-select "$pkgdir/opt/steamos-session/steamos-session-select"
 
   # Install the bash .profile templates
   install -Dm644 $srcdir/ArchLinuxDeckify/config/bash/.bash_profile.gamepadui "$pkgdir/opt/steamos-session/config/bash/.bash_profile.gamepadui"
@@ -67,9 +68,10 @@ package() {
   install -Dm644 $srcdir/ArchLinuxDeckify/assets/icons/steamos-session-icon.png "$pkgdir/opt/steamos-session/assets/icons/steamos-session-icon.png"
 
   # Create symlink
-  ln -s /opt/steamos-session/gamescope-app-launcher "$pkgdir/usr/bin/gamescope-app-launcher"
+  ln -s /opt/steamos-session/steamos-game-launcher "$pkgdir/usr/bin/steamos-game-launcher"
   ln -s /opt/steamos-session/steamos-session-launcher "$pkgdir/usr/bin/steamos-session-launcher"
   ln -s /opt/steamos-session/steamos-session-manager "$pkgdir/usr/bin/steamos-session-manager"
+  ln -s /opt/steamos-session/steamos-session-select "$pkgdir/usr/bin/steamos-session-select"
 
   # Install Getty Override Template
   cat <<EOF > "$pkgdir/etc/systemd/system/getty@tty1.service.d/override.conf"
