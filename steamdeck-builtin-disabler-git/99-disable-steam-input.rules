@@ -1,0 +1,8 @@
+# Skip Steam Deck built-in controller
+KERNEL=="input*", SUBSYSTEM=="input", ENV{PRODUCT}=="*/28de/1205/*", GOTO="sdbd_bypass"
+
+# Trigger sdbd state reconciliation on any joystick event
+KERNEL=="input*", SUBSYSTEM=="input", ENV{ID_INPUT_JOYSTICK}=="1", ACTION=="add", RUN+="/usr/bin/python3 /usr/bin/sdbd.py add %k '%E{NAME}' '%E{PRODUCT}'"
+KERNEL=="input*", SUBSYSTEM=="input", ENV{ID_INPUT_JOYSTICK}=="1", ACTION=="remove", RUN+="/usr/bin/python3 /usr/bin/sdbd.py remove %k '%E{NAME}' '%E{PRODUCT}'"
+
+LABEL="sdbd_bypass"

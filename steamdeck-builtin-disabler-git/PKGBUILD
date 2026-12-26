@@ -1,0 +1,43 @@
+# Maintainer: Alexander Mcmillan <linuxguy93@gmail.com>
+pkgname=steamdeck-builtin-disabler-git
+pkgver=r5.gc380a38
+pkgrel=1
+pkgdesc="Dynamically disables Steam Deck built-in controller when external controllers are active"
+arch=('any')
+url="https://github.com/nateify/SteamDeck-Builtin-Disabler"
+license=('custom')
+depends=('python' 'systemd')
+makedepends=('git')
+provides=('steamdeck-builtin-disabler')
+conflicts=('steamdeck-builtin-disabler')
+install=sdbd.install
+source=(
+    "${pkgname%-git}::git+${url}.git"
+    "99-disable-steam-input.rules"
+    "sdbd-sleep.sh"
+    "sdbd.tmpfiles.conf"
+)
+sha256sums=('SKIP'
+            'd4726480070df62c6faa503ace9e8f9cd51d6ca7c893310168a4a46858c72a91'
+            'd876778cd90b5a6032a10c93b3383505dc4adde5d8ebe652446c8611987d0b73'
+            '8330190076ab3eba7afe3e7ee7138f14c058557c50c850bb36df0c9134e361fe'
+)
+
+pkgver() {
+    cd "$srcdir/${pkgname%-git}"
+    printf "r%s.g%s" "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+}
+
+package() {
+    install -Dm755 "$srcdir/${pkgname%-git}/sdbd.py" "$pkgdir/usr/bin/sdbd.py"
+    install -Dm644 "$srcdir/99-disable-steam-input.rules" "$pkgdir/usr/lib/udev/rules.d/99-disable-steam-input.rules"
+    install -Dm755 "$srcdir/sdbd-sleep.sh" "$pkgdir/usr/lib/systemd/system-sleep/sdbd"
+    install -Dm644 "$srcdir/sdbd.tmpfiles.conf" "$pkgdir/usr/lib/tmpfiles.d/sdbd.conf"
+
+    if [ -f "$srcdir/${pkgname%-git}/LICENSE" ]; then
+        install -Dm644 "$srcdir/${pkgname%-git}/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+    fi
+    if [ -f "$srcdir/${pkgname%-git}/README.md" ]; then
+        install -Dm644 "$srcdir/${pkgname%-git}/README.md" "$pkgdir/usr/share/doc/$pkgname/README.md"
+    fi
+}

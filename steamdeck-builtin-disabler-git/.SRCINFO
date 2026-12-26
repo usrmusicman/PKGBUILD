@@ -1,0 +1,23 @@
+pkgbase = steamdeck-builtin-disabler-git
+	pkgdesc = Dynamically disables Steam Deck built-in controller when external controllers are active
+	pkgver = r5.gc380a38
+	pkgrel = 1
+	url = https://github.com/nateify/SteamDeck-Builtin-Disabler
+	install = sdbd.install
+	arch = any
+	license = custom
+	makedepends = git
+	depends = python
+	depends = systemd
+	provides = steamdeck-builtin-disabler
+	conflicts = steamdeck-builtin-disabler
+	source = steamdeck-builtin-disabler::git+https://github.com/nateify/SteamDeck-Builtin-Disabler.git
+	source = 99-disable-steam-input.rules
+	source = sdbd-sleep.sh
+	source = sdbd.tmpfiles.conf
+	sha256sums = SKIP
+	sha256sums = d4726480070df62c6faa503ace9e8f9cd51d6ca7c893310168a4a46858c72a91
+	sha256sums = d876778cd90b5a6032a10c93b3383505dc4adde5d8ebe652446c8611987d0b73
+	sha256sums = 8330190076ab3eba7afe3e7ee7138f14c058557c50c850bb36df0c9134e361fe
+
+pkgname = steamdeck-builtin-disabler-git

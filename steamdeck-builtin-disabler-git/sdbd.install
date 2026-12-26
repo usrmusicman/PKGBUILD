@@ -1,0 +1,16 @@
+post_install() {
+    systemd-tmpfiles --create /usr/lib/tmpfiles.d/sdbd.conf
+    udevadm control --reload
+    udevadm trigger --subsystem-match=input
+    /usr/bin/python3 /usr/bin/sdbd.py initial "none" "pacman" "none" || true
+}
+
+post_upgrade() {
+    post_install
+}
+
+post_remove() {
+    udevadm control --reload
+    udevadm trigger --subsystem-match=input
+    /usr/bin/python3 /usr/bin/sdbd.py remove "none" "pacman" "none" || true
+}
