@@ -1,5 +1,5 @@
 pkgbase = archlinux-deckify-git
-	pkgver = r163.a4062c2
+	pkgver = r180.1a61623
 	pkgrel = 1
 	url = https://github.com/usrmusicman/ArchLinuxDeckify
 	arch = any

@@ -3,7 +3,7 @@
 
 pkgname=archlinux-deckify-git
 _pkgname=ArchLinuxDeckify
-pkgver=r163.a4062c2
+pkgver=r180.1a61623
 pkgrel=1
 arch=('any')
 url="https://github.com/usrmusicman/ArchLinuxDeckify"
@@ -55,23 +55,38 @@ package() {
   mkdir -p "$pkgdir/usr/bin"
 
   # Install scripts, and hardware startup configs
-  install -Dm755 $srcdir/ArchLinuxDeckify/steamos-game-launcher "$pkgdir/opt/steamos-session/steamos-game-launcher"
-  install -Dm755 $srcdir/ArchLinuxDeckify/steamos-session-launcher "$pkgdir/opt/steamos-session/steamos-session-launcher"
-  install -Dm755 $srcdir/ArchLinuxDeckify/steamos-session-manager "$pkgdir/opt/steamos-session/steamos-session-manager"
-  install -Dm755 $srcdir/ArchLinuxDeckify/steamos-session-select "$pkgdir/opt/steamos-session/steamos-session-select"
+  install -Dm755 "$srcdir/ArchLinuxDeckify/steamos-session-manager" "$pkgdir/opt/steamos-session/steamos-session-manager"
+  install -Dm755 "$srcdir/ArchLinuxDeckify/steamos-session-scripts/steamos-session-launcher" "$pkgdir/opt/steamos-session/steamos-session-scripts/steamos-session-launcher"
+  install -Dm755 "$srcdir/ArchLinuxDeckify/steamos-session-scripts/steamos-session-select" "$pkgdir/opt/steamos-session/steamos-session-scripts/steamos-session-select"
+  install -Dm755 "$srcdir/ArchLinuxDeckify/steamos-session-scripts/steamos-game-launcher" "$pkgdir/opt/steamos-session/steamos-session-scripts/steamos-game-launcher"
+
+  # Install modular script components
+  install -Dm755 "$srcdir/ArchLinuxDeckify/steamos-session-scripts/steamos-disk-management" "$pkgdir/opt/steamos-session/steamos-session-scripts/steamos-disk-management"
+  install -Dm755 "$srcdir/ArchLinuxDeckify/steamos-session-scripts/steamos-profile-switcher" "$pkgdir/opt/steamos-session/steamos-session-scripts/steamos-profile-switcher"
+  install -Dm755 "$srcdir/ArchLinuxDeckify/steamos-session-scripts/steamos-toggle-sessions" "$pkgdir/opt/steamos-session/steamos-session-scripts/steamos-toggle-sessions"
+  install -Dm755 "$srcdir/ArchLinuxDeckify/steamos-session-scripts/gamelauncher/steamos-game-exec" "$pkgdir/opt/steamos-session/steamos-session-scripts/gamelauncher/steamos-game-exec"
+  install -Dm755 "$srcdir/ArchLinuxDeckify/steamos-session-scripts/gamelauncher/steamos-linker-exec" "$pkgdir/opt/steamos-session/steamos-session-scripts/gamelauncher/steamos-linker-exec"
+  install -Dm755 "$srcdir/ArchLinuxDeckify/steamos-session-scripts/gamelauncher/steamos-quick-launch" "$pkgdir/opt/steamos-session/steamos-session-scripts/gamelauncher/steamos-quick-launch"
 
   # Install the bash .profile templates
-  install -Dm644 $srcdir/ArchLinuxDeckify/config/bash/.bash_profile.gamepadui "$pkgdir/opt/steamos-session/config/bash/.bash_profile.gamepadui"
-  install -Dm644 $srcdir/ArchLinuxDeckify/config/bash/.bash_profile.normal "$pkgdir/opt/steamos-session/config/bash/.bash_profile.normal"
+  install -Dm644 "$srcdir/ArchLinuxDeckify/config/bash/.bash_profile.gamepadui" "$pkgdir/opt/steamos-session/config/bash/.bash_profile.gamepadui"
+  install -Dm644 "$srcdir/ArchLinuxDeckify/config/bash/.bash_profile.normal" "$pkgdir/opt/steamos-session/config/bash/.bash_profile.normal"
 
   # Install the associated assets
-  install -Dm644 $srcdir/ArchLinuxDeckify/assets/icons/steamos-session-icon.png "$pkgdir/opt/steamos-session/assets/icons/steamos-session-icon.png"
+  install -Dm644 "$srcdir/ArchLinuxDeckify/assets/icons/steamos-session-icon.png" "$pkgdir/opt/steamos-session/assets/icons/steamos-session-icon.png"
+
+  # Install configurable Launcher templates
+  install -Dm644 "$srcdir/ArchLinuxDeckify/assets/game_templates/data_linkers/GameLinkerLinux.sh" "$pkgdir/opt/steamos-session/assets/game_templates/data_linkers/GameLinkerLinux.sh"
+  install -Dm644 "$srcdir/ArchLinuxDeckify/assets/game_templates/data_linkers/GameLinkerProton.sh" "$pkgdir/opt/steamos-session/assets/game_templates/data_linkers/GameLinkerProton.sh"
+  install -Dm644 "$srcdir/ArchLinuxDeckify/assets/game_templates/launch_scripts/LinuxWithoutRuntime.sh" "$pkgdir/opt/steamos-session/assets/game_templates/launch_scripts/LinuxWithoutRuntime.sh"
+  install -Dm644 "$srcdir/ArchLinuxDeckify/assets/game_templates/launch_scripts/LinuxWithRuntime.sh" "$pkgdir/opt/steamos-session/assets/game_templates/launch_scripts/LinuxWithRuntime.sh"
+  install -Dm644 "$srcdir/ArchLinuxDeckify/assets/game_templates/launch_scripts/ProtonLauncher.sh" "$pkgdir/opt/steamos-session/assets/game_templates/launch_scripts/ProtonLauncher.sh"
 
   # Create symlink
-  ln -s /opt/steamos-session/steamos-game-launcher "$pkgdir/usr/bin/steamos-game-launcher"
-  ln -s /opt/steamos-session/steamos-session-launcher "$pkgdir/usr/bin/steamos-session-launcher"
-  ln -s /opt/steamos-session/steamos-session-manager "$pkgdir/usr/bin/steamos-session-manager"
-  ln -s /opt/steamos-session/steamos-session-select "$pkgdir/usr/bin/steamos-session-select"
+  ln -s "/opt/steamos-session/steamos-session-manager" "$pkgdir/usr/bin/steamos-session-manager"
+  ln -s "/opt/steamos-session/steamos-session-scripts/steamos-game-launcher" "$pkgdir/usr/bin/steamos-game-launcher"
+  ln -s "/opt/steamos-session/steamos-session-scripts/steamos-session-select" "$pkgdir/usr/bin/steamos-session-select"
+  ln -s "/opt/steamos-session/steamos-session-scripts/steamos-session-launcher" "$pkgdir/usr/bin/steamos-session-launcher"
 
   # Install Getty Override Template
   cat <<EOF > "$pkgdir/etc/systemd/system/getty@tty1.service.d/override.conf"
