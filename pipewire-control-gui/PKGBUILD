@@ -12,7 +12,7 @@ pkgdesc="Pipewire Session Control"
 source=("Pipewire Control GUI.desktop"
         "pipewire-control-gui")
 sha256sums=('65fd2ca2d3b3fb8482a1cb030eaccf6c1d5b70501e8b71041334653a7e2387e7'
-            '8dca177fb8e9dfc1d25dd1b286d8e9dd79fdb92f2967f9b1d53a1b07bcab45f2')
+            'd2365eb11cf21b64fa35a262cbe033b0204a5e0e55a813bf5f3e208fec218d35')
 
 package() {
     ## Install Script
