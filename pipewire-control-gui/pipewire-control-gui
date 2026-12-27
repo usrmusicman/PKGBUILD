@@ -2,14 +2,16 @@
 
 # ==============================================================================
 # Bazzite & Linux Gamemode Audio / System Manager
-# High-Performance Audio, Real-Time Scheduling, GPU & Hardware Tuning Suite
+# Audio, Real-Time Scheduling, SCX & WiFi Tuning Suite (No GPU Logic)
 # ==============================================================================
+
+set -o pipefail
 
 # --------------------------
 # INITIALIZATION & USER CONFIG
 # --------------------------
 
-if [[ -z "$TERM" || "$TERM" == "unknown" ]]; then
+if [[ -z "${TERM:-}" || "$TERM" == "unknown" ]]; then
     export TERM=linux
 fi
 
@@ -30,14 +32,14 @@ CYN='\033[0;36m'
 NC='\033[0m'
 
 # Default Tuning Values
-GPU_SETUP=${GPU_SETUP:-generic}
 RT_PRIO_USB=${RT_PRIO_USB:-90}
 RT_PRIO_PIPEWIRE=${RT_PRIO_PIPEWIRE:-90}
 RT_PRIO_SOUND=${RT_PRIO_SOUND:-85}
-DEFAULT_BUFFER_PERIOD=${DEFAULT_BUFFER_PERIOD:-256}
+DEFAULT_BUFFER_PERIOD=${DEFAULT_BUFFER_PERIOD:-64}
 DEFAULT_SAMPLE_RATE=${DEFAULT_SAMPLE_RATE:-48000}
 
 if [[ -f "$STEAMOS_SESSION_CONFIG" ]]; then
+    # shellcheck disable=SC1090
     source "$STEAMOS_SESSION_CONFIG"
 else
     echo -e "${YLW}WARNING: Session config not found, using built-in defaults${NC}"
@@ -60,10 +62,10 @@ show_help() {
     echo "Options:"
     echo "  -sc, --sched <lavd|bpfland|off>    Manage eBPF custom CPU scheduler (SCX)"
     echo "  -r, --rt <on|off>                  Enable or disable real-time scheduling priorities"
-    echo "  -t, --tuning <on|off>              Enable or disable system tuning (GPU & WiFi)"
-    echo "  -b, --buffer <samples>             Set PipeWire buffer period (quantum)"
-    echo "  -sr, --sample-rate <hz>            Set PipeWire audio sample rate"
-    echo "  -m, --config-details               Display hardware, audio stack, GPU & eBPF status"
+    echo "  -t, --tuning <on|off>              Enable or disable WiFi latency tuning"
+    echo "  -b, --buffer <samples>             Set PipeWire buffer period (quantum; 0 = unforce)"
+    echo "  -sr, --sample-rate <hz>            Set PipeWire audio sample rate (0 = unforce)"
+    echo "  -m, --config-details               Display audio stack, USB, WiFi & eBPF status"
     echo "  -h, --help                         Show this help menu"
 }
 
@@ -76,17 +78,18 @@ launch_in_terminal() {
     local title="${2:-Bazzite System Action}"
 
     local tmp_script
-    tmp_script=$(mktemp /tmp/audio_mgr_XXXXXX.sh)
-    chmod +x "$tmp_script"
+    tmp_script=$(mktemp "${XDG_RUNTIME_DIR}/audio_mgr_XXXXXX.sh" 2>/dev/null || mktemp /tmp/audio_mgr_XXXXXX.sh)
+    chmod 700 "$tmp_script"
 
     cat << EOF > "$tmp_script"
 #!/usr/bin/env bash
+trap 'rm -f "$tmp_script"' EXIT
 echo -e "${CYN}============================================================${NC}"
 echo -e "${CYN} Bazzite Session Manager: $title ${NC}"
 echo -e "${CYN}============================================================${NC}\n"
 $cmd
 echo ""
-read -p "Press [Enter] to close this window..."
+read -r -p "Press [Enter] to close this window..."
 EOF
 
     if command -v xdg-terminal-exec &>/dev/null; then
@@ -108,8 +111,6 @@ EOF
     else
         bash "$tmp_script"
     fi
-
-    ( sleep 5 && rm -f "$tmp_script" ) &
 }
 
 # --------------------------
@@ -144,86 +145,28 @@ gui_menu() {
             ((i++))
         done
         echo ""
-        read -p "Select choice [1-${#options[@]}]: " choice
-        if [[ "$choice" -ge 1 && "$choice" -le "${#options[@]}" ]]; then
+        read -r -p "Select choice [1-${#options[@]}]: " choice
+        if [[ "$choice" =~ ^[0-9]+$ && "$choice" -ge 1 && "$choice" -le "${#options[@]}" ]]; then
             echo "${tags[$((choice-1))]}"
         fi
     fi
 }
 
-gui_file_chooser() {
-    local title="$1"
-    local filter_pattern="$2"
-    local start_dir="${3:-$REAL_HOME}"
-    local file_result=""
-
-    if command -v kdialog &>/dev/null; then
-        file_result=$(kdialog --title "$title" --getopenfilename "$start_dir" "$filter_pattern" 2>/dev/null)
-    elif command -v zenity &>/dev/null; then
-        local zen_filter=()
-        if [[ -n "$filter_pattern" ]]; then
-            zen_filter=(--file-filter="Allowed files | $filter_pattern")
-        fi
-        file_result=$(zenity --file-selection --title="$title" --filename="$start_dir/" "${zen_filter[@]}" 2>/dev/null)
-    else
-        echo -e "\n=== $title ==="
-        echo -e "Starting directory: $start_dir"
-        read -e -p "Enter full absolute path to file: " file_result
-    fi
-
-    echo "$file_result"
-}
-
-gui_folder_chooser() {
-    local title="$1"
-    local start_dir="${2:-$REAL_HOME}"
-    local folder_result=""
-
-    if command -v kdialog &>/dev/null; then
-        folder_result=$(kdialog --title "$title" --getexistingdirectory "$start_dir" 2>/dev/null)
-    elif command -v zenity &>/dev/null; then
-        folder_result=$(zenity --file-selection --directory --title="$title" --filename="$start_dir/" 2>/dev/null)
-    else
-        echo -e "\n=== $title ==="
-        echo -e "Starting directory: $start_dir"
-        read -e -p "Enter full absolute path to folder: " folder_result
-    fi
-
-    echo "$folder_result"
-}
-
-gui_confirm() {
-    local title="$1"
-    local prompt="$2"
-
-    if command -v kdialog &>/dev/null; then
-        kdialog --title "$title" --warningyesno "$prompt" 2>/dev/null
-        return $?
-    elif command -v zenity &>/dev/null; then
-        zenity --question --title="$title" --text="$prompt" 2>/dev/null
-        return $?
-    else
-        echo -e "\n=== $title ==="
-        read -p "$prompt (y/N): " choice
-        case "$choice" in
-            [yY][eE][sS]|[yY]) return 0 ;;
-            *) return 1 ;;
-        esac
-    fi
-}
-
 # --------------------------
-# SYSTEM TUNING MODULE (GPU & WiFi Tuneables)
+# WIFI TUNING MODULE (NO GPU CONTROLS)
 # --------------------------
 
 manage_wifi() {
     local action="$1"
-    # Action 'on' disables power save mode for maximum performance / low latency
-    local p_state=$([[ "$action" == "on" ]] && echo "off" || echo "on")
+    local p_state
+    p_state=$([[ "$action" == "on" ]] && echo "off" || echo "on")
 
     if command -v iw &>/dev/null; then
+        local dev
         for dev in $(iw dev | awk '$1=="Interface"{print $2}'); do
-            iw dev "$dev" set power_save "$p_state" 2>/dev/null
+            if ! iw dev "$dev" set power_save "$p_state" 2>/dev/null; then
+                warn "Failed to set WiFi power_save=$p_state on $dev"
+            fi
         done
         confirm "WiFi Power Save -> $p_state (Performance target: off)"
     else
@@ -231,72 +174,18 @@ manage_wifi() {
     fi
 }
 
-manage_gpu() {
-    local action="$1"
-    case "$GPU_SETUP" in
-        amd)
-            if [[ "$action" == "on" ]]; then
-                for dev in /sys/class/drm/card*/device/; do
-                    [[ -f "${dev}power_dpm_force_performance_level" ]] && echo "high" | tee "${dev}power_dpm_force_performance_level" >/dev/null 2>&1
-                done
-                confirm "GPU (AMD) -> Performance Mode (high)"
-            else
-                for dev in /sys/class/drm/card*/device/; do
-                    [[ -f "${dev}power_dpm_force_performance_level" ]] && echo "auto" | tee "${dev}power_dpm_force_performance_level" >/dev/null 2>&1
-                done
-                confirm "GPU (AMD) -> Default Auto Mode"
-            fi
-            ;;
-        intel)
-            if [[ "$action" == "on" ]]; then
-                for dev in /sys/class/drm/card*/gt/gt*/; do
-                    if [[ -f "${dev}rps_boost_freq_mhz" && -f "${dev}rps_max_freq_mhz" ]]; then
-                        cat "${dev}rps_boost_freq_mhz" > "${dev}rps_max_freq_mhz" 2>/dev/null
-                    fi
-                done
-                confirm "GPU (Intel) -> Clocks Uncapped (Boost Max)"
-            else
-                for dev in /sys/class/drm/card*/gt/gt*/; do
-                    if [[ -f "${dev}rps_RP0_freq_mhz" && -f "${dev}rps_max_freq_mhz" ]]; then
-                        cat "${dev}rps_RP0_freq_mhz" > "${dev}rps_max_freq_mhz" 2>/dev/null
-                    fi
-                done
-                confirm "GPU (Intel) -> Default Clock Limits Restored"
-            fi
-            ;;
-        nvidia)
-            if [[ "$action" == "on" ]]; then
-                nvidia-smi -pm 1 >/dev/null 2>&1
-                runuser -u "$REAL_USER" -- nvidia-settings -a "[gpu:0]/GPUPowerMizerMode=1" >/dev/null 2>&1
-                runuser -u "$REAL_USER" -- nvidia-settings -a "[gpu:1]/GPUPowerMizerMode=1" >/dev/null 2>&1
-                confirm "GPU (NVIDIA) -> Prefer Maximum Performance"
-            else
-                nvidia-smi -pm 0 >/dev/null 2>&1
-                runuser -u "$REAL_USER" -- nvidia-settings -a "[gpu:0]/GPUPowerMizerMode=0" >/dev/null 2>&1
-                runuser -u "$REAL_USER" -- nvidia-settings -a "[gpu:1]/GPUPowerMizerMode=0" >/dev/null 2>&1
-                confirm "GPU (NVIDIA) -> Default Adaptive Mode"
-            fi
-            ;;
-        generic|*)
-            notify "GPU_SETUP is set to generic or unsupported ($GPU_SETUP); skipping hardware vendor clock tweaks."
-            ;;
-    esac
-}
-
 manage_system_tuning() {
     case "$1" in
         on)
-            manage_gpu "on"
             manage_wifi "on"
-            confirm "System Tuning -> Enabled"
+            confirm "WiFi Tuning -> Enabled"
             ;;
         off)
-            manage_gpu "off"
             manage_wifi "off"
-            confirm "System Tuning -> Disabled (Defaults Restored)"
+            confirm "WiFi Tuning -> Disabled (Defaults Restored)"
             ;;
         *)
-            warn "Unknown System Tuning option: $1 (expected 'on' or 'off')"
+            warn "Unknown Tuning option: $1 (expected 'on' or 'off')"
             ;;
     esac
 }
@@ -314,17 +203,23 @@ start_scheduler() {
                 notify "Engaging Performance Mode..."
                 scxctl stop >/dev/null 2>&1
                 sleep 0.2
-                scxctl start --sched lavd --args="--performance" >/dev/null 2>&1
-                confirm "Scheduler -> lavd (Args: --performance)"
-                notify "Performance Mode -> ACTIVE"
+                if scxctl start --sched lavd --args="--performance" >/dev/null 2>&1; then
+                    confirm "Scheduler -> lavd (Args: --performance)"
+                    notify "Performance Mode -> ACTIVE"
+                else
+                    warn "Failed to start scx_lavd"
+                fi
                 ;;
             bpfland)
                 notify "Engaging Performance Mode..."
                 scxctl stop >/dev/null 2>&1
                 sleep 0.2
-                scxctl start --sched bpfland --args="-m,performance,-s,5000" >/dev/null 2>&1
-                confirm "Scheduler -> bpfland (Args: -m,performance,-s,5000)"
-                notify "Performance Mode -> ACTIVE"
+                if scxctl start --sched bpfland --args="-m,performance,-s,5000" >/dev/null 2>&1; then
+                    confirm "Scheduler -> bpfland (Args: -m,performance,-s,5000)"
+                    notify "Performance Mode -> ACTIVE"
+                else
+                    warn "Failed to start scx_bpfland"
+                fi
                 ;;
             off)
                 scxctl stop >/dev/null 2>&1
@@ -332,7 +227,7 @@ start_scheduler() {
                 notify "Normal Mode -> ACTIVE"
                 ;;
             *)
-                echo "Choose either the bpfland or lavd cpu task schedulers, or off!"
+                warn "Choose either bpfland, lavd, or off."
                 ;;
         esac
     else
@@ -344,75 +239,101 @@ start_scheduler() {
 # REALTIME PRIORITIES MODULE
 # --------------------------
 
+run_user_pw_metadata() {
+    local key="$1"
+    local val="$2"
+
+    if [[ "$(id -u)" -eq 0 && -n "$REAL_USER" ]]; then
+        runuser -u "$REAL_USER" -- env XDG_RUNTIME_DIR="/run/user/$USER_UID" pw-metadata -n settings 0 "$key" "$val"
+    else
+        pw-metadata -n settings 0 "$key" "$val"
+    fi
+}
+
+read_user_pw_metadata() {
+    if [[ "$(id -u)" -eq 0 && -n "$REAL_USER" ]]; then
+        runuser -u "$REAL_USER" -- env XDG_RUNTIME_DIR="/run/user/$USER_UID" pw-metadata -n settings 0
+    else
+        pw-metadata -n settings 0
+    fi
+}
+
 manage_pipewire() {
     local sw_pids
-    sw_pids=$(pgrep -u "$REAL_USER" -x "pipewire|wireplumber|pipewire-pulse")
+    sw_pids=$(pgrep -u "$REAL_USER" -x "pipewire|wireplumber|pipewire-pulse" 2>/dev/null || true)
 
+    if [[ -z "$sw_pids" ]]; then
+        warn "No PipeWire/WirePlumber user processes found for $REAL_USER."
+        return 0
+    fi
+
+    local pid applied=0
     if [[ "$1" == "on" ]]; then
-        if [[ -n "$sw_pids" ]]; then
-            for pid in $sw_pids; do
-                chrt -f -p "$RT_PRIO_PIPEWIRE" "$pid" 2>/dev/null
-            done
-            confirm "Audio Stack -> Software RT Priority $RT_PRIO_PIPEWIRE Applied"
-        fi
+        for pid in $sw_pids; do
+            chrt -f -p "$RT_PRIO_PIPEWIRE" "$pid" 2>/dev/null && ((applied++)) || true
+        done
+        confirm "Audio Stack -> RT Priority $RT_PRIO_PIPEWIRE applied to $applied process(es)"
     else
-        if [[ -n "$sw_pids" ]]; then
-            for pid in $sw_pids; do
-                chrt -o -p 0 "$pid" 2>/dev/null
-            done
-            confirm "Audio Stack -> Default Priority Restored"
-        fi
+        for pid in $sw_pids; do
+            chrt -o -p 0 "$pid" 2>/dev/null && ((applied++)) || true
+        done
+        confirm "Audio Stack -> Default priority restored on $applied process(es)"
     fi
 }
 
 manage_soundcards() {
     local sound_irqs
-    sound_irqs=$(pgrep -f "irq/.*(snd_hda_intel|snd_acp)")
+    sound_irqs=$(pgrep -f "irq/.*(snd_hda_intel|snd_acp)" 2>/dev/null || true)
 
+    if [[ -z "$sound_irqs" ]]; then
+        notify "No onboard HDA/ACP IRQ threads found."
+        return 0
+    fi
+
+    local pid
     if [[ "$1" == "on" ]]; then
-        if [[ -n "$sound_irqs" ]]; then
-            for pid in $sound_irqs; do
-                if [[ -n "$RT_PRIO_SOUND" && "$RT_PRIO_SOUND" -gt 0 ]]; then
-                    chrt -f -p "$RT_PRIO_SOUND" "$pid" 2>/dev/null
-                else
-                    chrt -o -p 0 "$pid" 2>/dev/null
-                fi
-            done
-            confirm "Onboard Sound -> RT Priority $RT_PRIO_SOUND Applied"
-        fi
+        for pid in $sound_irqs; do
+            if [[ -n "$RT_PRIO_SOUND" && "$RT_PRIO_SOUND" -gt 0 ]]; then
+                chrt -f -p "$RT_PRIO_SOUND" "$pid" 2>/dev/null || true
+            else
+                chrt -o -p 0 "$pid" 2>/dev/null || true
+            fi
+        done
+        confirm "Onboard Sound -> RT Priority $RT_PRIO_SOUND Applied"
     else
-        if [[ -n "$sound_irqs" ]]; then
-            for pid in $sound_irqs; do
-                chrt -o -p 0 "$pid" 2>/dev/null
-            done
-            confirm "Onboard Sound -> Default Priority Restored"
-        fi
+        for pid in $sound_irqs; do
+            chrt -o -p 0 "$pid" 2>/dev/null || true
+        done
+        confirm "Onboard Sound -> Default Priority Restored"
     fi
 }
 
 manage_usb() {
-    local pids
-    pids=$(pgrep -f "xhci")
-    if [[ -f "/sys/module/usbcore/parameters/autosuspend" ]]; then
-        if [[ "$1" == "on" ]]; then
-            echo -1 | tee /sys/module/usbcore/parameters/autosuspend >/dev/null
-            for pid in $pids; do
-                if [[ "$RT_PRIO_USB" -gt 0 ]]; then
-                    chrt -f -p "$RT_PRIO_USB" "$pid" 2>/dev/null
-                else
-                    chrt -o -p 0 "$pid" 2>/dev/null
-                fi
-            done
-            confirm "USB -> RT Priority $RT_PRIO_USB & Autosuspend -1"
-        else
-            echo 2 | tee /sys/module/usbcore/parameters/autosuspend >/dev/null
-            for pid in $pids; do
-                chrt -o -p 0 "$pid" 2>/dev/null
-            done
-            confirm "USB -> Default states restored"
-        fi
+    local autosuspend_path="/sys/module/usbcore/parameters/autosuspend"
+    if [[ ! -w "$autosuspend_path" ]]; then
+        warn "USB autosuspend sysfs node missing or not writable ($autosuspend_path)."
+        return 1
+    fi
+
+    local pids pid
+    pids=$(pgrep -f "xhci" 2>/dev/null || true)
+
+    if [[ "$1" == "on" ]]; then
+        echo -1 > "$autosuspend_path"
+        for pid in $pids; do
+            if [[ "$RT_PRIO_USB" -gt 0 ]]; then
+                chrt -f -p "$RT_PRIO_USB" "$pid" 2>/dev/null || true
+            else
+                chrt -o -p 0 "$pid" 2>/dev/null || true
+            fi
+        done
+        confirm "USB -> RT Priority $RT_PRIO_USB & autosuspend=-1 (disabled)"
     else
-        confirm "${RED}ERROR: USB autosuspend parameter config file not found.${NC}"
+        echo 2 > "$autosuspend_path"
+        for pid in $pids; do
+            chrt -o -p 0 "$pid" 2>/dev/null || true
+        done
+        confirm "USB -> Default scheduler & autosuspend=2 (2s kernel default) restored"
     fi
 }
 
@@ -421,13 +342,13 @@ manage_rt_routing() {
         on)
             manage_pipewire "on"
             manage_soundcards "on"
-            manage_usb "on"
+            manage_usb "on" || true
             confirm "RT Priorities -> Enabled"
             ;;
         off)
             manage_pipewire "off"
             manage_soundcards "off"
-            manage_usb "off"
+            manage_usb "off" || true
             confirm "RT Priorities -> Disabled (Defaults Restored)"
             ;;
         *)
@@ -441,162 +362,63 @@ manage_rt_routing() {
 # --------------------------
 
 display_config_details() {
-    notify "Gathering System, eBPF, GPU & Audio Configuration Details..."
+    notify "Gathering System, eBPF & Audio Configuration Details..."
 
     echo -e "\n${YLW}=== SYSTEM & KERNEL ENVIRONMENT ===${NC}"
     echo -e "${GRN}Active User:${NC} $REAL_USER (UID: $USER_UID)"
     echo -e "${GRN}Home Directory:${NC} $REAL_HOME"
-
     if [[ -f /etc/os-release ]]; then
-        local os_name
-        os_name=$(grep PRETTY_NAME /etc/os-release | cut -d= -f2 | tr -d '"')
-        echo -e "${GRN}OS Variant:${NC} $os_name"
+        echo -e "${GRN}OS Variant:${NC} $(grep -m1 PRETTY_NAME /etc/os-release | cut -d= -f2 | tr -d '"')"
     fi
     echo -e "${GRN}Kernel:${NC} $(uname -r)"
+    [[ -f /sys/kernel/debug/sched/preempt ]] && echo -e "${GRN}Preempt Mode:${NC} $(cat /sys/kernel/debug/sched/preempt)"
 
-    local preempt_mode="Unknown"
-    if [[ -f /sys/kernel/debug/sched/preempt ]]; then
-        preempt_mode=$(cat /sys/kernel/debug/sched/preempt)
-    fi
-    echo -e "${GRN}Kernel Preemption Mode:${NC} $preempt_mode"
-
-    # GPU Power & Driver State
-    echo -e "\n${YLW}=== GPU STATUS & TUNING ===${NC}"
-    echo -e "${GRN}Configured GPU Setup Type:${NC} $GPU_SETUP"
-    case "$GPU_SETUP" in
-        amd)
-            for dev in /sys/class/drm/card*/device/power_dpm_force_performance_level; do
-                if [[ -f "$dev" ]]; then
-                    echo -e "${GRN}AMD DPM Performance Level ($dev):${NC} $(cat "$dev")"
-                fi
-            done
-            ;;
-        intel)
-            for dev in /sys/class/drm/card*/gt/gt*/rps_max_freq_mhz; do
-                if [[ -f "$dev" ]]; then
-                    echo -e "${GRN}Intel Max Clock Target ($dev):${NC} $(cat "$dev") MHz"
-                fi
-            done
-            ;;
-        nvidia)
-            if command -v nvidia-smi &>/dev/null; then
-                local nv_perf
-                nv_perf=$(nvidia-smi --query-gpu=pstate,power.draw --format=csv,noheader 2>/dev/null || echo "Unable to query")
-                echo -e "${GRN}NVIDIA GPU P-State / Power Draw:${NC} $nv_perf"
-            fi
-            ;;
-        *)
-            echo -e "${GRN}Generic GPU driver status active.${NC}"
-            ;;
-    esac
-
-    # Network / WiFi Power Save State
     echo -e "\n${YLW}=== NETWORK & WIRELESS TUNING ===${NC}"
     if command -v iw &>/dev/null; then
+        local dev
         for dev in $(iw dev | awk '$1=="Interface"{print $2}'); do
-            local ps_val
-            ps_val=$(iw dev "$dev" get power_save 2>/dev/null | awk '{print $3}' || echo "unknown")
-            echo -e "${GRN}WiFi Interface ($dev) Power Save:${NC} $ps_val"
+            echo -e "${GRN}WiFi ($dev) Power Save:${NC} $(iw dev "$dev" get power_save 2>/dev/null | awk '{print $3}' || echo "unknown")"
         done
     else
-        echo -e "${RED}iw tool not found.${NC}"
+        warn "iw tool not found."
     fi
 
-    # eBPF SCX Scheduler State
     echo -e "\n${YLW}=== eBPF SCHEDULER (SCX) ===${NC}"
-    if command -v scxctl &>/dev/null; then
-        local current_sched="Off (Default Kernel Scheduler)"
-        if [[ -f /sys/kernel/sched_ext/root/ops ]]; then
-            current_sched=$(cat /sys/kernel/sched_ext/root/ops 2>/dev/null)
-        elif [[ -f /sys/kernel/sched_ext/state ]]; then
-            current_sched=$(cat /sys/kernel/sched_ext/state 2>/dev/null)
-        elif pgrep -f "scx_lavd" &>/dev/null; then
-            current_sched="scx_lavd (active)"
-        elif pgrep -f "scx_bpfland" &>/dev/null; then
-            current_sched="scx_bpfland (active)"
-        fi
-        echo -e "${GRN}Current Scheduler:${NC} $current_sched"
+    if [[ -f /sys/kernel/sched_ext/root/ops ]]; then
+        echo -e "${GRN}Current Scheduler:${NC} $(cat /sys/kernel/sched_ext/root/ops 2>/dev/null)"
+    elif pgrep -f "scx_lavd" &>/dev/null; then
+        echo -e "${GRN}Current Scheduler:${NC} scx_lavd (active)"
+    elif pgrep -f "scx_bpfland" &>/dev/null; then
+        echo -e "${GRN}Current Scheduler:${NC} scx_bpfland (active)"
     else
-        echo -e "${RED}scxctl utility not found in PATH.${NC}"
+        echo -e "${GRN}Current Scheduler:${NC} Off (Default Kernel Scheduler)"
     fi
 
-    # USB Autosuspend State
-    echo -e "\n${YLW}=== USB POWER & CONTROLLER STATUS ===${NC}"
-    if [[ -f "/sys/module/usbcore/parameters/autosuspend" ]]; then
-        local usb_auto
-        usb_auto=$(cat /sys/module/usbcore/parameters/autosuspend 2>/dev/null)
-        echo -e "${GRN}USB Autosuspend Parameter:${NC} $usb_auto (-1 = disabled, 2 = enabled)"
-    else
-        echo -e "${RED}USB autosuspend configuration path not found.${NC}"
+    echo -e "\n${YLW}=== USB & BABYFACE DKMS STATUS ===${NC}"
+    echo -e "${GRN}Configured RT_PRIO_USB:${NC} $RT_PRIO_USB"
+    if [[ -f /sys/module/usbcore/parameters/autosuspend ]]; then
+        echo -e "${GRN}USB Autosuspend:${NC} $(cat /sys/module/usbcore/parameters/autosuspend) (-1=disabled, 2=2s default)"
+    fi
+    if command -v dkms &>/dev/null; then
+        local dkms_out
+        dkms_out=$(dkms status 2>/dev/null | grep -i babyface || true)
+        echo "${dkms_out:-No babyface DKMS entry reported.}"
+    fi
+    if modinfo -F filename snd_usb_babyface_pro &>/dev/null; then
+        echo -e "${GRN}Active Module:${NC} $(modinfo -F filename snd_usb_babyface_pro)"
     fi
 
-    # Onboard Sound Card IRQ Threads
-    echo -e "\n${YLW}=== ONBOARD SOUND CARD IRQ THREADS ===${NC}"
-    echo -e "------------------------------------------------------------"
-    printf "  %-10s | %-10s | %-30s\n" "PID" "RT PRIO" "COMMAND"
-    echo -e "------------------------------------------------------------"
-    ps -eo pid,rtprio,comm | grep -iE "^ *[0-9]+ +([0-9]+|-) +.*irq/.*(snd_hda_intel|snd_acp)" | while read -r pid rtprio comm; do
-        if [[ "$rtprio" != "-" ]]; then
-            printf "  %-10s | %-10s | %-30s\n" "$pid" "$rtprio" "$comm"
-        else
-            printf "  %-10s | %-10s | %-30s\n" "$pid" "0 (TS)" "$comm"
-        fi
-    done
-
-    # Limits & Group memberships
-    echo -e "\n${YLW}=== LIMITS & GROUPS ===${NC}"
-    echo -e "${GRN}User Groups:${NC} $(id -Gn "$REAL_USER")"
-    echo -e "${GRN}RT Priority Limit (ulimit -r):${NC} $(ulimit -r)"
-    echo -e "${GRN}Memlock Limit (ulimit -l):${NC} $(ulimit -l)"
-
-    # CPU Frequencies & Governor
-    echo -e "\n${YLW}=== CPU FREQUENCY ===${NC}"
-    local cpu_gov="Unknown"
-    if [[ -f "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor" ]]; then
-        cpu_gov=$(cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor)
-    fi
-    echo -e "${GRN}CPU Governor:${NC} $cpu_gov"
-
-    # PipeWire State
     echo -e "\n${YLW}=== PIPEWIRE CONFIGURATION ===${NC}"
     if command -v pw-metadata &>/dev/null; then
-        local force_q force_r
-        force_q=$(pw-metadata -n settings 0 clock.force-quantum 2>/dev/null | grep -oP 'value:\x27?\K[0-9]+' || echo "Default/Unforced")
-        force_r=$(pw-metadata -n settings 0 clock.force-rate 2>/dev/null | grep -oP 'value:\x27?\K[0-9]+' || echo "Default/Unforced")
-        echo -e "${GRN}Forced Quantum (Buffer):${NC} $force_q"
-        echo -e "${GRN}Forced Sample Rate:${NC} $force_r Hz"
+        local meta_out
+        meta_out=$(read_user_pw_metadata 2>/dev/null || true)
+        echo "$meta_out" | grep -E "clock\.force-(quantum|rate)" || echo "Default/Unforced"
     else
-        echo -e "${RED}pw-metadata utility not found.${NC}"
+        warn "pw-metadata utility not found."
     fi
 
-    # Audio & System Daemons Table
-    echo -e "\n${YLW}=== AUDIO & SYSTEM DAEMONS ===${NC}"
-    echo -e "------------------------------------------------------------"
-    printf "  %-10s | %-10s | %-30s\n" "PID" "RT PRIO" "COMMAND"
-    echo -e "------------------------------------------------------------"
-
-    ps -eo pid,rtprio,comm | grep -iE "^ *[0-9]+ +([0-9]+|-) +(pipewire|wireplumber|pipewire-pulse|rtkit-daemon)" | sort -k2 -nr | while read -r pid rtprio comm; do
-        if [[ "$rtprio" != "-" ]]; then
-            printf "  %-10s | %-10s | %-30s\n" "$pid" "$rtprio" "$comm"
-        else
-            printf "  %-10s | %-10s | %-30s\n" "$pid" "0 (TS)" "$comm"
-        fi
-    done
-
-    # Threaded IRQs Table
-    echo -e "\n${YLW}=== THREADED IRQs (Hardware Interrupts) ===${NC}"
-    echo -e "------------------------------------------------------------"
-    printf "  %-10s | %-10s | %-30s\n" "PID" "RT PRIO" "COMMAND"
-    echo -e "------------------------------------------------------------"
-
-    ps -eo pid,rtprio,comm | grep -iE "^ *[0-9]+ +([0-9]+|-) +(irq/|xhci|nvme|snd)" | sort -k2 -nr | head -n 35 | while read -r pid rtprio comm; do
-        if [[ "$rtprio" != "-" ]]; then
-            printf "  %-10s | %-10s | %-30s\n" "$pid" "$rtprio" "$comm"
-        else
-            printf "  %-10s | %-10s | %-30s\n" "$pid" "0 (TS)" "$comm"
-        fi
-    done
-    echo -e "------------------------------------------------------------\n"
+    echo -e "\n${YLW}=== AUDIO, USB & IRQ RT PRIORITIES ===${NC}"
+    ps -eo pid,rtprio,cls,comm | grep -iE "^ *[0-9]+ +([0-9]+|-) +[A-Z?]+ +(pipewire|wireplumber|pipewire-pulse|rtkit-daemon|irq/.*(snd|xhci|usb)|xhci)" | sort -k2 -nr | head -n 35 || true
 }
 
 # --------------------------
@@ -607,24 +429,25 @@ configure_audio_session() {
     local buffer_period="${1:-$DEFAULT_BUFFER_PERIOD}"
     local sample_rate="${2:-$DEFAULT_SAMPLE_RATE}"
 
-    if [[ ! "$buffer_period" =~ ^[0-9]+$ || "$buffer_period" -le 0 ]]; then
+    [[ -z "$buffer_period" ]] && buffer_period="$DEFAULT_BUFFER_PERIOD"
+    [[ -z "$sample_rate" ]] && sample_rate="$DEFAULT_SAMPLE_RATE"
+
+    if [[ ! "$buffer_period" =~ ^[0-9]+$ ]]; then
         warn "Invalid buffer period: $buffer_period"
         return 1
     fi
-
-    if [[ ! "$sample_rate" =~ ^[0-9]+$ || "$sample_rate" -le 0 ]]; then
+    if [[ ! "$sample_rate" =~ ^[0-9]+$ ]]; then
         warn "Invalid sample rate: $sample_rate"
         return 1
     fi
-
     if ! command -v pw-metadata &>/dev/null; then
         warn "pw-metadata utility not found in PATH."
         return 1
     fi
 
     notify "Applying PipeWire Audio Session settings..."
-    pw-metadata -n settings 0 clock.force-quantum "$buffer_period"
-    pw-metadata -n settings 0 clock.force-rate "$sample_rate"
+    run_user_pw_metadata "clock.force-quantum" "$buffer_period"
+    run_user_pw_metadata "clock.force-rate" "$sample_rate"
     confirm "Audio Session -> Buffer Period: $buffer_period | Sample Rate: $sample_rate Hz"
 }
 
@@ -643,66 +466,23 @@ DO_CONFIG_DETAILS=false
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
-        -sc|--sched)
-            SCHED_VAL="$2"
-            RUN_GUI=false
-            shift 2
-            ;;
-        -r|--rt)
-            RT_VAL="$2"
-            RUN_GUI=false
-            shift 2
-            ;;
-        -t|--tuning)
-            TUNING_VAL="$2"
-            RUN_GUI=false
-            shift 2
-            ;;
-        -b|--buffer)
-            BUFFER_VAL="$2"
-            DO_AUDIO_SESSION=true
-            RUN_GUI=false
-            shift 2
-            ;;
-        -sr|--sample-rate)
-            SAMPLE_RATE_VAL="$2"
-            DO_AUDIO_SESSION=true
-            RUN_GUI=false
-            shift 2
-            ;;
-        -m|--config-details|--status|--monitor)
-            DO_CONFIG_DETAILS=true
-            RUN_GUI=false
-            shift 1
-            ;;
-        -h|--help)
-            show_help
-            exit 0
-            ;;
-        *)
-            echo "Unknown option: $1"
-            show_help
-            exit 1
-            ;;
+        -sc|--sched)         SCHED_VAL="$2"; RUN_GUI=false; shift 2 ;;
+        -r|--rt)             RT_VAL="$2"; RUN_GUI=false; shift 2 ;;
+        -t|--tuning)         TUNING_VAL="$2"; RUN_GUI=false; shift 2 ;;
+        -b|--buffer)         BUFFER_VAL="$2"; DO_AUDIO_SESSION=true; RUN_GUI=false; shift 2 ;;
+        -sr|--sample-rate)   SAMPLE_RATE_VAL="$2"; DO_AUDIO_SESSION=true; RUN_GUI=false; shift 2 ;;
+        -m|--config-details|--status|--monitor) DO_CONFIG_DETAILS=true; RUN_GUI=false; shift 1 ;;
+        -h|--help)           show_help; exit 0 ;;
+        *)                   echo "Unknown option: $1"; show_help; exit 1 ;;
     esac
 done
 
-if [ "$RUN_GUI" = false ]; then
-    if [ -n "$SCHED_VAL" ]; then
-        start_scheduler "$SCHED_VAL"
-    fi
-    if [ -n "$RT_VAL" ]; then
-        manage_rt_routing "$RT_VAL"
-    fi
-    if [ -n "$TUNING_VAL" ]; then
-        manage_system_tuning "$TUNING_VAL"
-    fi
-    if [ "$DO_AUDIO_SESSION" = true ]; then
-        configure_audio_session "$BUFFER_VAL" "$SAMPLE_RATE_VAL"
-    fi
-    if [ "$DO_CONFIG_DETAILS" = true ]; then
-        display_config_details
-    fi
+if [[ "$RUN_GUI" == false ]]; then
+    [[ -n "$SCHED_VAL" ]] && start_scheduler "$SCHED_VAL"
+    [[ -n "$RT_VAL" ]] && manage_rt_routing "$RT_VAL"
+    [[ -n "$TUNING_VAL" ]] && manage_system_tuning "$TUNING_VAL"
+    [[ "$DO_AUDIO_SESSION" == true ]] && configure_audio_session "$BUFFER_VAL" "$SAMPLE_RATE_VAL"
+    [[ "$DO_CONFIG_DETAILS" == true ]] && display_config_details
     exit 0
 fi
 
@@ -711,10 +491,10 @@ fi
 # --------------------------
 
 while true; do
-    CHOICE=$(gui_menu "Bazzite Audio & System Session Manager" "Choose an action from the menu below:" \
+    CHOICE=$(gui_menu "Bazzite Audio & System Session Manager" "Choose an action:" \
         "sched"          "Change Schedulers" \
         "rt"             "Set RT Priorities" \
-        "tuning"         "System Tuning" \
+        "tuning"         "WiFi Latency Tuning" \
         "audio_session"  "Audio Session Settings" \
         "config_details" "Config Details" \
         "exit"           "Exit")
@@ -725,70 +505,38 @@ while true; do
                 "lavd"    "Start LAVD" \
                 "bpfland" "Start BPFLAND" \
                 "off"     "Stop")
-
             case "$SCHED_CHOICE" in
-                lavd)    launch_in_terminal "sudo '$SCRIPT_PATH' --sched lavd" "Start LAVD Scheduler" ;;
-                bpfland) launch_in_terminal "sudo '$SCRIPT_PATH' --sched bpfland" "Start BPFLAND Scheduler" ;;
-                off)     launch_in_terminal "sudo '$SCRIPT_PATH' --sched off" "Stop eBPF Scheduler" ;;
+                lavd|bpfland|off) launch_in_terminal "sudo '$SCRIPT_PATH' --sched '$SCHED_CHOICE'" "Scheduler: $SCHED_CHOICE" ;;
             esac
             ;;
-
         rt)
             RT_CHOICE=$(gui_menu "Set RT Priorities" "Configure real-time scheduling priorities:" \
                 "on"  "On" \
                 "off" "Off")
-
             case "$RT_CHOICE" in
-                on)  launch_in_terminal "sudo '$SCRIPT_PATH' --rt on" "Enable Realtime Priorities" ;;
-                off) launch_in_terminal "sudo '$SCRIPT_PATH' --rt off" "Disable Realtime Priorities" ;;
+                on|off) launch_in_terminal "sudo '$SCRIPT_PATH' --rt '$RT_CHOICE'" "RT Priorities: $RT_CHOICE" ;;
             esac
             ;;
-
         tuning)
-            TUNING_CHOICE=$(gui_menu "System Tuning Options" "Select system hardware tuning action:" \
-                "on"  "On" \
-                "off" "Off")
-
+            TUNING_CHOICE=$(gui_menu "WiFi Tuning Options" "Select WiFi power-save action:" \
+                "on"  "Performance (Power Save Off)" \
+                "off" "Default (Power Save On)")
             case "$TUNING_CHOICE" in
-                on)  launch_in_terminal "sudo '$SCRIPT_PATH' --tuning on" "Enable System Tuning" ;;
-                off) launch_in_terminal "sudo '$SCRIPT_PATH' --tuning off" "Disable System Tuning" ;;
+                on|off) launch_in_terminal "sudo '$SCRIPT_PATH' --tuning '$TUNING_CHOICE'" "WiFi Tuning: $TUNING_CHOICE" ;;
             esac
             ;;
-
         audio_session)
             SELECTED_BUFFER=$(gui_menu "Buffer Period" "Select audio buffer period (samples):" \
-                "32"   "32" \
-                "48"   "48" \
-                "64"   "64" \
-                "96"   "96" \
-                "128"  "128" \
-                "256"  "256" \
-                "512"  "512" \
-                "1024" "1024" \
-                "2048" "2048")
-
-            if [ -z "$SELECTED_BUFFER" ]; then
-                continue
-            fi
-
+                "32" "32" "48" "48" "64" "64" "96" "96" "128" "128" "256" "256" "512" "512" "1024" "1024" "2048" "2048" "0" "0 (Unforce)")
+            [[ -z "$SELECTED_BUFFER" ]] && continue
             SELECTED_SAMPLE_RATE=$(gui_menu "Audio Sample Rate" "Select audio sample rate (Hz):" \
-                "44100"  "44100" \
-                "48000"  "48000" \
-                "88200"  "88200" \
-                "96000"  "96000" \
-                "192000" "192000")
-
-            if [ -z "$SELECTED_SAMPLE_RATE" ]; then
-                continue
-            fi
-
+                "44100" "44100" "48000" "48000" "88200" "88200" "96000" "96000" "192000" "192000" "0" "0 (Unforce)")
+            [[ -z "$SELECTED_SAMPLE_RATE" ]] && continue
             launch_in_terminal "'$SCRIPT_PATH' --buffer '$SELECTED_BUFFER' --sample-rate '$SELECTED_SAMPLE_RATE'" "Audio Session Settings"
             ;;
-
         config_details)
             launch_in_terminal "'$SCRIPT_PATH' --config-details" "Config Details"
             ;;
-
         exit|"")
             break
             ;;

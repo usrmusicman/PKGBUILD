@@ -1,6 +1,6 @@
 pkgbase = pipewire-control-gui
 	pkgdesc = Pipewire Session Control
-	pkgver = 4.2.0
+	pkgver = 4.3.0
 	pkgrel = 1
 	url = https://github.com/usrmusicman/PKGBUILDS
 	arch = x86_64
