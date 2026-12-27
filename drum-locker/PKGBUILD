@@ -1,0 +1,58 @@
+pkgbase=drum-locker
+pkgname=( ${pkgbase}-{data,standalone,lv2,vst3}-bin )
+pkgver=1.0.3
+pkgrel=1
+arch=('x86_64')
+url="https://audioassault.mx/getdrumlocker"
+license=('EULA')
+depends=('alsa-lib' 'bzip2' 'brotli' 'freetype2' 'glibc' 'graphite' 'harfbuzz' 'keyutils' 'krb5' 'libcurl-gnutls' 'libffi' 'libnghttp2' 'libidn2' 'libp11-kit' 'libpng' 'libpsl' 'libssh2' 'libtasn1' 'libunistring' 'libxau' 'libxcb' 'libx11' 'nettle' 'openssl' 'pcre2' 'zlib' 'zstd')
+makedepends=('xdg-user-dirs')
+provides=('drum-locker')
+source=('drum-locker-linker'
+        'drum-locker.png'
+        'https://audioassaultdownloads.s3.amazonaws.com/AmpLocker/AmpLocker109/DrumLockerLinux.zip')
+sha256sums=('3f29070f3bed9b185e9088a5a9397bf61ae51371124c1118fa1eedcfda001be9'
+            '2ccb54d693ba09c2f86750891f2d1ea090f74fe282c3268617d1519b58f79ad5'
+            '60f7f764254f3f8aa054f763d2de6875240b2b52a19f0ceb3ee2481c5f74b4bd')
+
+package_drum-locker-data-bin() {
+    ## Install Asset Data
+    pkgdesc="Audio Assault Drum Sample Library Player (Data Assets)"
+    groups=('pro-audio')
+
+    ## Make data assets dir
+    mkdir -p "$pkgdir/usr/lib/DrumLockerData"
+
+    ## Copy assets to data directory
+    cp -r "$srcdir/DrumLockerData/"* "$pkgdir/usr/lib/DrumLockerData"
+
+    ## Install Drum Locker Linker Script
+    install -Dm755 "$srcdir/drum-locker-linker" "$pkgdir/usr/bin/drum-locker-linker"
+}
+
+package_drum-locker-lv2-bin() {
+    ## Install LV2 Plugin
+    pkgdesc="Audio Assault Drum Sample Library Player (LV2)"
+    depends=('drum-locker-data-bin')
+    groups=('pro-audio' 'lv2-plugins')
+    install -Dm755 "$srcdir/Drum Locker.lv2/Drum Locker.so" "$pkgdir/usr/lib/lv2/Drum Locker.lv2/Drum Locker.so"
+    install -Dm644 "$srcdir/Drum Locker.lv2/dsp.ttl" "$pkgdir/usr/lib/lv2/Drum Locker.lv2/dsp.ttl"
+    install -Dm644 "$srcdir/Drum Locker.lv2/manifest.ttl" "$pkgdir/usr/lib/lv2/Drum Locker.lv2/manifest.ttl"
+    install -Dm644 "$srcdir/Drum Locker.lv2/ui.ttl" "$pkgdir/usr/lib/lv2/Drum Locker.lv2/ui.ttl"
+}
+
+package_drum-locker-vst3-bin() {
+    ## Install VST3 Plugin
+    pkgdesc="Audio Assault Drum Sample Library Player (VST3)"
+    depends=('drum-locker-data-bin')
+    groups=('pro-audio' 'vst3-plugins')
+    install -Dm755 "$srcdir/Drum Locker.vst3/Contents/x86_64-linux/Drum Locker.so" "$pkgdir/usr/lib/vst3/Drum Locker.vst3/Contents/x86_64-linux/Drum Locker.so"
+}
+
+package_drum-locker-standalone-bin() {
+    ## Install Standalone Binary
+    pkgdesc="Audio Assault Drum Sample Library Player (Standalone)"
+    depends=('drum-locker-data-bin')
+    groups=('pro-audio')
+    install -Dm644 "$srcdir/drum-locker.png" "$pkgdir/usr/share/icons/hicolor/192x192/apps/drum-locker.png"
+}

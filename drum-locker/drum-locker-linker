@@ -1,0 +1,10 @@
+#!/bin/sh
+home_dir_user=$USER
+
+if [ ! -d "/home/${home_dir_user}/Audio Assault/PluginData/Audio Assault/DrumLockerData" ]; then
+    mkdir -p /home/${home_dir_user}/Audio\ Assault/PluginData/Audio\ Assault
+    ln -sf /usr/lib/DrumLockerData /home/${home_dir_user}/Audio\ Assault/PluginData/Audio\ Assault/DrumLockerData
+else
+    rm -r /home/${home_dir_user}/Audio\ Assault/PluginData/Audio\ Assault/DrumLockerData
+    ln -sf /usr/lib/DrumLockerData /home/${home_dir_user}/Audio\ Assault/PluginData/Audio\ Assault/DrumLockerData
+fi
