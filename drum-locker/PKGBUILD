@@ -1,5 +1,5 @@
 pkgbase=drum-locker
-pkgname=( ${pkgbase}-{data,standalone,lv2,vst3}-bin )
+pkgname=( ${pkgbase}-{data,lv2,vst3}-bin )
 pkgver=1.0.3
 pkgrel=1
 arch=('x86_64')
@@ -28,6 +28,9 @@ package_drum-locker-data-bin() {
 
     ## Install Drum Locker Linker Script
     install -Dm755 "$srcdir/drum-locker-linker" "$pkgdir/usr/bin/drum-locker-linker"
+
+    ## Install Drum Locker Icon
+    install -Dm644 "$srcdir/drum-locker.png" "$pkgdir/usr/share/icons/hicolor/192x192/apps/drum-locker.png"
 }
 
 package_drum-locker-lv2-bin() {
@@ -47,12 +50,4 @@ package_drum-locker-vst3-bin() {
     depends=('drum-locker-data-bin')
     groups=('pro-audio' 'vst3-plugins')
     install -Dm755 "$srcdir/Drum Locker.vst3/Contents/x86_64-linux/Drum Locker.so" "$pkgdir/usr/lib/vst3/Drum Locker.vst3/Contents/x86_64-linux/Drum Locker.so"
-}
-
-package_drum-locker-standalone-bin() {
-    ## Install Standalone Binary
-    pkgdesc="Audio Assault Drum Sample Library Player (Standalone)"
-    depends=('drum-locker-data-bin')
-    groups=('pro-audio')
-    install -Dm644 "$srcdir/drum-locker.png" "$pkgdir/usr/share/icons/hicolor/192x192/apps/drum-locker.png"
 }

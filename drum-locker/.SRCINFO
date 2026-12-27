@@ -44,11 +44,6 @@ pkgname = drum-locker-data-bin
 	pkgdesc = Audio Assault Drum Sample Library Player (Data Assets)
 	groups = pro-audio
 
-pkgname = drum-locker-standalone-bin
-	pkgdesc = Audio Assault Drum Sample Library Player (Standalone)
-	groups = pro-audio
-	depends = drum-locker-data-bin
-
 pkgname = drum-locker-lv2-bin
 	pkgdesc = Audio Assault Drum Sample Library Player (LV2)
 	groups = pro-audio
