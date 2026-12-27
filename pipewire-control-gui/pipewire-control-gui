@@ -63,10 +63,7 @@ show_help() {
     echo "  -t, --tuning <on|off>              Enable or disable system tuning (GPU & WiFi)"
     echo "  -b, --buffer <samples>             Set PipeWire buffer period (quantum)"
     echo "  -sr, --sample-rate <hz>            Set PipeWire audio sample rate"
-    echo "  --yabridge-add <dir_path>          Add plugin path to yabridgectl"
-    echo "  --yabridge-rm <dir_path>           Remove plugin path from yabridgectl"
-    echo "  --yabridge-sync                    Synchronize yabridge plugin bridges"
-    echo "  -m, --config-details               Display hardware, audio stack, GPU, eBPF & yabridge status"
+    echo "  -m, --config-details               Display hardware, audio stack, GPU & eBPF status"
     echo "  -h, --help                         Show this help menu"
 }
 
@@ -599,14 +596,6 @@ display_config_details() {
             printf "  %-10s | %-10s | %-30s\n" "$pid" "0 (TS)" "$comm"
         fi
     done
-
-    # Yabridgectl Status Section
-    echo -e "\n${YLW}=== YABRIDGE CONFIGURATION STATUS ===${NC}"
-    if command -v yabridgectl &>/dev/null; then
-        yabridgectl status 2>&1
-    else
-        echo -e "${RED}yabridgectl utility not found in PATH.${NC}"
-    fi
     echo -e "------------------------------------------------------------\n"
 }
 
@@ -640,68 +629,6 @@ configure_audio_session() {
 }
 
 # --------------------------
-# YABRIDGE MODULE
-# --------------------------
-
-yabridge_add_path() {
-    local dir_path="$1"
-
-    if [[ -z "$dir_path" ]]; then
-        warn "No directory specified to add to yabridgectl."
-        return 1
-    fi
-
-    if [[ ! -d "$dir_path" ]]; then
-        warn "Directory does not exist: $dir_path"
-        return 1
-    fi
-
-    if ! command -v yabridgectl &>/dev/null; then
-        warn "yabridgectl executable not found in PATH."
-        return 1
-    fi
-
-    notify "Adding path to yabridgectl: $dir_path"
-    yabridgectl add "$dir_path"
-}
-
-yabridge_get_paths() {
-    local config_file="$REAL_HOME/.config/yabridgectl/config.toml"
-    if [[ ! -f "$config_file" ]]; then
-        return 1
-    fi
-
-    sed -n '/plugin_dirs = \[/,/\]/p' "$config_file" | grep -E "^\s*['\"]" | sed -E "s/^\s*['\"]([^'\"]+)['\"],?/\1/"
-}
-
-yabridge_remove_path() {
-    local dir_path="$1"
-
-    if [[ -z "$dir_path" ]]; then
-        warn "No directory specified to remove from yabridgectl."
-        return 1
-    fi
-
-    if ! command -v yabridgectl &>/dev/null; then
-        warn "yabridgectl executable not found in PATH."
-        return 1
-    fi
-
-    notify "Removing path from yabridgectl: $dir_path"
-    yabridgectl rm "$dir_path"
-}
-
-yabridge_sync() {
-    if ! command -v yabridgectl &>/dev/null; then
-        warn "yabridgectl executable not found in PATH."
-        return 1
-    fi
-
-    notify "Synchronizing yabridge plugin bridges..."
-    yabridgectl sync
-}
-
-# --------------------------
 # OPTION FLAGS ROUTING
 # --------------------------
 
@@ -712,9 +639,6 @@ TUNING_VAL=""
 BUFFER_VAL=""
 SAMPLE_RATE_VAL=""
 DO_AUDIO_SESSION=false
-YABRIDGE_ADD_DIR=""
-YABRIDGE_RM_DIR=""
-DO_YABRIDGE_SYNC=false
 DO_CONFIG_DETAILS=false
 
 while [[ $# -gt 0 ]]; do
@@ -746,21 +670,6 @@ while [[ $# -gt 0 ]]; do
             RUN_GUI=false
             shift 2
             ;;
-        --yabridge-add)
-            YABRIDGE_ADD_DIR="$2"
-            RUN_GUI=false
-            shift 2
-            ;;
-        --yabridge-rm)
-            YABRIDGE_RM_DIR="$2"
-            RUN_GUI=false
-            shift 2
-            ;;
-        --yabridge-sync)
-            DO_YABRIDGE_SYNC=true
-            RUN_GUI=false
-            shift 1
-            ;;
         -m|--config-details|--status|--monitor)
             DO_CONFIG_DETAILS=true
             RUN_GUI=false
@@ -791,15 +700,6 @@ if [ "$RUN_GUI" = false ]; then
     if [ "$DO_AUDIO_SESSION" = true ]; then
         configure_audio_session "$BUFFER_VAL" "$SAMPLE_RATE_VAL"
     fi
-    if [ -n "$YABRIDGE_ADD_DIR" ]; then
-        yabridge_add_path "$YABRIDGE_ADD_DIR"
-    fi
-    if [ -n "$YABRIDGE_RM_DIR" ]; then
-        yabridge_remove_path "$YABRIDGE_RM_DIR"
-    fi
-    if [ "$DO_YABRIDGE_SYNC" = true ]; then
-        yabridge_sync
-    fi
     if [ "$DO_CONFIG_DETAILS" = true ]; then
         display_config_details
     fi
@@ -816,7 +716,6 @@ while true; do
         "rt"             "Set RT Priorities" \
         "tuning"         "System Tuning" \
         "audio_session"  "Audio Session Settings" \
-        "yabridge"       "Yabridge Settings" \
         "config_details" "Config Details" \
         "exit"           "Exit")
 
@@ -884,47 +783,6 @@ while true; do
             fi
 
             launch_in_terminal "'$SCRIPT_PATH' --buffer '$SELECTED_BUFFER' --sample-rate '$SELECTED_SAMPLE_RATE'" "Audio Session Settings"
-            ;;
-
-        yabridge)
-            YABRIDGE_CHOICE=$(gui_menu "Yabridge Settings" "Select Yabridge action:" \
-                "add"  "Add Path" \
-                "rm"   "Remove Path" \
-                "sync" "Sync Plugins")
-
-            case "$YABRIDGE_CHOICE" in
-                add)
-                    SELECTED_FOLDER=$(gui_folder_chooser "Select VST/Plugin Directory to Add" "$REAL_HOME/.wine/drive_c")
-                    if [ -n "$SELECTED_FOLDER" ]; then
-                        launch_in_terminal "'$SCRIPT_PATH' --yabridge-add '$SELECTED_FOLDER'" "Yabridge Add Path"
-                    fi
-                    ;;
-                rm)
-                    mapfile -t PATH_LIST < <(yabridge_get_paths)
-
-                    if [ ${#PATH_LIST[@]} -eq 0 ]; then
-                        warn "No plugin paths found in yabridgectl config.toml."
-                        continue
-                    fi
-
-                    MENU_ARGS=()
-                    for idx in "${!PATH_LIST[@]}"; do
-                        MENU_ARGS+=("$idx" "${PATH_LIST[$idx]}")
-                    done
-
-                    SELECTED_INDEX=$(gui_menu "Remove Yabridge Path" "Select path to remove:" "${MENU_ARGS[@]}")
-
-                    if [ -n "$SELECTED_INDEX" ]; then
-                        TARGET_PATH="${PATH_LIST[$SELECTED_INDEX]}"
-                        if gui_confirm "Confirm Removal" "Are you sure you want to remove this path from yabridge?\n\n$TARGET_PATH"; then
-                            launch_in_terminal "'$SCRIPT_PATH' --yabridge-rm '$TARGET_PATH'" "Yabridge Remove Path"
-                        fi
-                    fi
-                    ;;
-                sync)
-                    launch_in_terminal "'$SCRIPT_PATH' --yabridge-sync" "Sync Yabridge Plugins"
-                    ;;
-            esac
             ;;
 
         config_details)
